@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FireZone 3D - बैटल रॉयल इंजन</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body { overflow: hidden; background: #0b0f19; font-family: 'Segoe UI', sans-serif; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    /* प्रोफ़ेशनल HUD इंटरफ़ेस */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+    .top-bar { display: flex; justify-content: space-between; padding: 14px 20px; color: #fff; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,0.8); }
+    .badge { background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255,255,255,0.15); padding: 6px 14px; border-radius: 6px; font-size: 14px; }
+    .zone-warn { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); background: rgba(220, 38, 38, 0.9); color: #fff; padding: 6px 16px; border-radius: 20px; font-size: 13px; font-weight: bold; display: none; }
+
+    /* निशाना (Crosshair) */
+    #crosshair { position: fixed; top: 50%; left: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); pointer-events: none; }
+    #crosshair::before, #crosshair::after { content: ''; position: absolute; background: #00ffcc; box-shadow: 0 0 4px #000; }
+    #crosshair::before { top: 10px; left: 0; width: 22px; height: 2px; }
+    #crosshair::after { left: 10px; top: 0; width: 2px; height: 22px; }
+
+    /* हेल्थ और गोलियों की पट्टी */
+    .bottom-stats { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); width: 260px; text-align: center; }
+    .hp-wrap { background: rgba(0,0,0,0.7); border: 1px solid #475569; height: 14px; border-radius: 7px; overflow: hidden; margin-bottom: 6px; }
+    #hp-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.15s; }
+    .ammo-text { color: #f8fafc; font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px #000; }
+
+    /* मोबाइल टच कंट्रोल */
+    #joystick-zone { position: fixed; bottom: 28px; left: 28px; width: 110px; height: 110px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.25); border-radius: 50%; pointer-events: auto; }
+    #joystick-knob { position: absolute; top: 35px; left: 35px; width: 40px; height: 40px; background: rgba(255,255,255,0.6); border-radius: 50%; }
+    #look-zone { position: fixed; top: 0; right: 0; width: 55vw; height: 100vh; pointer-events: auto; z-index: 5; }
+    
+    .action-btns { position: fixed; bottom: 28px; right: 28px; display: flex; gap: 14px; pointer-events: auto; z-index: 15; }
+    .btn { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.4); color: #fff; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+    #btn-fire { width: 76px; height: 76px; background: rgba(239, 68, 68, 0.75); border-color: #fca5a5; font-size: 14px; }
+    #btn-fire:active { transform: scale(0.92); background: #dc2626; }
+    #btn-jump { background: rgba(30, 41, 59, 0.75); }
+    #btn-reload { background: rgba(245, 158, 11, 0.75); width: 52px; height: 52px; align-self: flex-end; }
+
+    /* गेम ओवर / बूयाह स्क्रीन */
+    #end-screen { position: fixed; inset: 0; background: rgba(9, 13, 22, 0.92); display: none; flex-direction: column; align-items: center; justify-content: center; color: #fff; z-index: 30; pointer-events: auto; }
+    #end-title { font-size: 42px; font-weight: 900; letter-spacing: 2px; margin-bottom: 10px; }
+    #end-stats { font-size: 16px; color: #cbd5e1; margin-bottom: 24px; }
+    #restart-btn { padding: 12px 32px; font-size: 16px; font-weight: bold; background: #f59e0b; color: #000; border: none; border-radius: 8px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="badge">जीवित: <span id="alive-count">11</span></div>
+      <div class="badge">ज़ोन: <span id="zone-radius">120</span>m</div>
+      <div class="badge">किल्स: <span id="kill-count">0</span></div>
+    </div>
+    <div id="zone-warn" class="zone-warn">आप सेफ़ ज़ोन से बाहर हैं! हेल्थ कम हो रही है</div>
+    <div id="crosshair"></div>
+
+    <div class="bottom-stats">
+      <div class="hp-wrap"><div id="hp-fill"></div></div>
+      <div class="ammo-text">गोलियां: <span id="ammo-count">30</span> / 30</div>
+    </div>
+
+    <div id="joystick-zone"><div id="joystick-knob"></div></div>
+    <div class="action-btns">
+      <div id="btn-reload" class="btn">रीलोड</div>
+      <div id="btn-jump" class="btn">जंप</div>
+      <div id="btn-fire" class="btn">फ़ायर</div>
+    </div>
+  </div>
+  <div id="look-zone"></div>
+
+  <div id="end-screen">
+    <div id="end-title">BOOYAH! #1</div>
+    <div id="end-stats">कुल किल्स: 0</div>
+    <button id="restart-btn" onclick="location.reload()">फिर से खेलें</button>
+  </div>
+
+  <!-- Three.js लाइब्रेरी -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    // ==========================================
+    // 1. गेम सेटिंग्स और स्टेट आर्किटेक्चर
+    // ==========================================
+    const CONFIG = {
+      mapSize: 260,
+      botCount: 10,
+      playerSpeed: 14,
+      jumpForce: 10,
+      gravity: 26,
+      maxAmmo: 30,
+      fireRate: 120, // मिलीसेकंड
+      zoneShrinkRate: 1.4
+    };
+
+    const STATE = {
+      hp: 100,
+      ammo: CONFIG.maxAmmo,
+      reloading: false,
+      kills: 0,
+      alive: CONFIG.botCount + 1,
+      zoneRadius: 120,
+      isGameOver: false,
+      lastShot: 0
+    };
+
+    // ==========================================
+    // 2. सीन, लाइटिंग और मैप वातावरण
+    // ==========================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.FogExp2(0x87ceeb, 0.0065);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3f6212, 0.85);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.9);
+    dirLight.position.set(60, 100, 40);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // ज़मीन (Terrain)
+    const groundGeo = new THREE.PlaneGeometry(CONFIG.mapSize, CONFIG.mapSize);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x3b6e3c, roughness: 0.9 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // कवर के लिए इमारतें और बक्से
+    const obstacles = [];
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.6 });
+
+    for (let i = 0; i < 35; i++) {
+      const isBuilding = i % 3 === 0;
+      const w = isBuilding ? 8 : 3;
+      const h = isBuilding ? 7 : 2.5;
+      const d = isBuilding ? 8 : 3;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), isBuilding ? boxMat : crateMat);
+      mesh.position.set(
+        (Math.random() - 0.5) * (CONFIG.mapSize - 30),
+        h / 2,
+        (Math.random() - 0.5) * (CONFIG.mapSize - 30)
+      );
+      if (mesh.position.length() < 15) mesh.position.x += 20;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      obstacles.push(mesh);
+    }
+
+    // नीला सेफ़ ज़ोन घेरा
+    const zoneGeo = new THREE.CylinderGeometry(1, 1, 40, 48, 1, true);
+    const zoneMat = new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
+    const safeZoneMesh = new THREE.Mesh(zoneGeo, zoneMat);
+    safeZoneMesh.position.y = 20;
+    scene.add(safeZoneMesh);
+
+    // ==========================================
+    // 3. खिलाड़ी कंट्रोलर (थर्ड-पर्सन रिग)
+    // ==========================================
+    const player = new THREE.Group();
+    const bodyMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 1.7, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9 })
+    );
+    bodyMesh.position.y = 0.85;
+    bodyMesh.castShadow = true;
+    player.add(bodyMesh);
+
+    // बंदूक का मॉडल
+    const gunMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.2, 0.9),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    gunMesh.position.set(0.45, 1.2, -0.4);
+    player.add(gunMesh);
+    scene.add(player);
+
+    let yaw = 0, pitch = 0.15;
+    let velocityY = 0, isGrounded = true;
+
+    // ==========================================
+    // 4. दुश्मन AI बॉट्स सिस्टम
+    // ==========================================
+    const bots = [];
+    const botMat = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+
+    function spawnBots() {
+      for (let i = 0; i < CONFIG.botCount; i++) {
+        const botGroup = new THREE.Group();
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.7, 10), botMat);
+        mesh.position.y = 0.85;
+        mesh.castShadow = true;
+        botGroup.add(mesh);
+
+        botGroup.position.set(
+          (Math.random() - 0.5) * 180,
+          0,
+          (Math.random() - 0.5) * 180
+        );
+        scene.add(botGroup);
+        bots.push({
+          mesh: botGroup,
+          hitMesh: mesh,
+          hp: 100,
+          dir: new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(),
+          changeTimer: Math.random() * 3,
+          shootCooldown: 1 + Math.random() * 2
+        });
+      }
+    }
+    spawnBots();
+
+    // ==========================================
+    // 5. हथियार और रेकास्ट (Raycast) शूटिंग सिस्टम
+    // ==========================================
+    const raycaster = new THREE.Raycaster();
+    const tracers = [];
+
+    function createTracer(start, end, color = 0xfef08a) {
+      const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
+      const mat = new THREE.LineBasicMaterial({ color });
+      const line = new THREE.Line(geo, mat);
+      scene.add(line);
+      tracers.push({ line, life: 0.08 });
+    }
+
+    function shoot() {
+      if (STATE.isGameOver || STATE.reloading) return;
+      const now = performance.now();
+      if (now - STATE.lastShot < CONFIG.fireRate) return;
+      if (STATE.ammo <= 0) { reload(); return; }
+
+      STATE.lastShot = now;
+      STATE.ammo--;
+      updateHUD();
+
+      // बंदूक का झटका (Recoil)
+      pitch += 0.012;
+
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const targetMeshes = [...bots.map(b => b.hitMesh), ...obstacles];
+      const hits = raycaster.intersectObjects(targetMeshes);
+
+      const muzzlePos = new THREE.Vector3(0.45, 1.25, -0.8).applyMatrix4(player.matrixWorld);
+      let endPoint = raycaster.ray.origin.clone().add(raycaster.ray.direction.clone().multiplyScalar(120));
+
+      if (hits.length > 0) {
+        endPoint = hits[0].point;
+        const hitObj = hits[0].object;
+        const hitBot = bots.find(b => b.hitMesh === hitObj);
+
+        if (hitBot) {
+          hitBot.hp -= 35; // 3 गोलियों में दुश्मन खत्म
+          if (hitBot.hp <= 0) {
+            scene.remove(hitBot.mesh);
+            bots.splice(bots.indexOf(hitBot), 1);
+            STATE.kills++;
+            STATE.alive--;
+            updateHUD();
+            checkWinCondition();
+          }
+        }
+      }
+      createTracer(muzzlePos, endPoint);
+    }
+
+    function reload() {
+      if (STATE.reloading || STATE.ammo === CONFIG.maxAmmo) return;
+      STATE.reloading = true;
+      document.getElementById('ammo-count').innerText = 'रीलोड हो रहा है...';
+      setTimeout(() => {
+        STATE.ammo = CONFIG.maxAmmo;
+        STATE.reloading = false;
+        updateHUD();
+      }, 1200);
+    }
+
+    // ==========================================
+    // 6. मोबाइल टच इनपुट हैंडलर
+    // ==========================================
+    const moveInput = { x: 0, z: 0 };
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    let joyTouchId = null;
+
+    joyZone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      joyTouchId = e.changedTouches[0].identifier;
+    });
+
+    joyZone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (let t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          const rect = joyZone.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          let dx = t.clientX - cx;
+          let dy = t.clientY - cy;
+          const dist = Math.min(Math.hypot(dx, dy), 38);
+          const angle = Math.atan2(dy, dx);
+          joyKnob.style.transform = `translate(${Math.cos(angle) * dist}px, ${Math.sin(angle) * dist}px)`;
+          moveInput.x = (Math.cos(angle) * dist) / 38;
+          moveInput.z = (Math.sin(angle) * dist) / 38;
+        }
+      }
+    });
+
+    const resetJoy = () => { joyTouchId = null; joyKnob.style.transform = 'translate(0,0)'; moveInput.x = 0; moveInput.z = 0; };
+    joyZone.addEventListener('touchend', resetJoy);
+    joyZone.addEventListener('touchcancel', resetJoy);
+
+    // स्क्रीन घुमाकर देखने का कंट्रोल
+    const lookZone = document.getElementById('look-zone');
+    let lookTouchId = null, lastLookX = 0, lastLookY = 0;
+
+    lookZone.addEventListener('touchstart', e => {
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
+      lastLookX = t.clientX;
+      lastLookY = t.clientY;
+    });
+
+    lookZone.addEventListener('touchmove', e => {
+      for (let t of e.changedTouches) {
+        if (t.identifier === lookTouchId) {
+          yaw -= (t.clientX - lastLookX) * 0.006;
+          pitch = Math.max(-0.4, Math.min(0.7, pitch + (t.clientY - lastLookY) * 0.005));
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+        }
+      }
+    });
+
+    // एक्शन बटन (फ़ायर, जंप, रीलोड)
+    let isFiring = false;
+    const fireBtn = document.getElementById('btn-fire');
+    fireBtn.addEventListener('touchstart', e => { e.preventDefault(); isFiring = true; });
+    fireBtn.addEventListener('touchend', () => isFiring = false);
+    fireBtn.addEventListener('mousedown', () => isFiring = true);
+    window.addEventListener('mouseup', () => isFiring = false);
+
+    document.getElementById('btn-jump').addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (isGrounded) { velocityY = CONFIG.jumpForce; isGrounded = false; }
+    });
+    document.getElementById('btn-reload').addEventListener('touchstart', e => { e.preventDefault(); reload(); });
+
+    // ==========================================
+    // 7. HUD और गेम परिणाम अपडेट
+    // ==========================================
+    function updateHUD() {
+      document.getElementById('alive-count').innerText = STATE.alive;
+      document.getElementById('kill-count').innerText = STATE.kills;
+      document.getElementById('zone-radius').innerText = Math.max(10, Math.floor(STATE.zoneRadius));
+      document.getElementById('hp-fill').style.width = Math.max(0, STATE.hp) + '%';
+      if (!STATE.reloading) document.getElementById('ammo-count').innerText = STATE.ammo;
+    }
+
+    function endGame(won) {
+      STATE.isGameOver = true;
+      const screen = document.getElementById('end-screen');
+      const title = document.getElementById('end-title');
+      title.innerText = won ? 'BOOYAH! #1' : 'आप एलिमिनेट हो गए';
+      title.style.color = won ? '#f59e0b' : '#ef4444';
+      document.getElementById('end-stats').innerText = `कुल किल्स: ${STATE.kills}`;
+      screen.style.display = 'flex';
+    }
+
+    function checkWinCondition() {
+      if (STATE.alive <= 1 && STATE.hp > 0) endGame(true);
+    }
+
+    // ==========================================
+    // 8. मुख्य गेम लूप (60 FPS डेल्टा टाइम)
+    // ==========================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (STATE.isGameOver) return;
+
+      const dt = Math.min(clock.getDelta(), 0.1);
+
+      // खिलाड़ी की चाल
+      player.rotation.y = yaw;
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+      player.position.addScaledVector(forward, -moveInput.z * CONFIG.playerSpeed * dt);
+      player.position.addScaledVector(right, moveInput.x * CONFIG.playerSpeed * dt);
+
+      // गुरुत्वाकर्षण (Gravity) और जंप
+      velocityY -= CONFIG.gravity * dt;
+      player.position.y += velocityY * dt;
+      if (player.position.y <= 0) { player.position.y = 0; velocityY = 0; isGrounded = true; }
+
+      // थर्ड-पर्सन कंधे के पीछे का कैमरा
+      const camOffset = new THREE.Vector3(0.8, 2.2 + pitch * 2, 4.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      camera.position.copy(player.position).add(camOffset);
+      const lookTarget = player.position.clone().add(new THREE.Vector3(0, 1.5 - pitch * 3, -10).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+      camera.lookAt(lookTarget);
+
+      // लगातार फ़ायरिंग
+      if (isFiring) shoot();
+
+      // सेफ़ ज़ोन सिकुड़ना और बाहर रहने पर नुकसान
+      if (STATE.zoneRadius > 12) {
+        STATE.zoneRadius -= CONFIG.zoneShrinkRate * dt;
+        safeZoneMesh.scale.set(STATE.zoneRadius, 1, STATE.zoneRadius);
+      }
+      const distFromCenter = Math.hypot(player.position.x, player.position.z);
+      const warnEl = document.getElementById('zone-warn');
+      if (distFromCenter > STATE.zoneRadius) {
+        warnEl.style.display = 'block';
+        STATE.hp -= 6 * dt;
+        if (STATE.hp <= 0) endGame(false);
+      } else {
+        warnEl.style.display = 'none';
+      }
+      updateHUD();
+
+      // दुश्मन AI बॉट्स का व्यवहार
+      bots.forEach(bot => {
+        const toPlayer = player.position.clone().sub(bot.mesh.position);
+        const dist = toPlayer.length();
+
+        if (dist < 45) {
+          // खिलाड़ी का पीछा करना और गोली चलाना
+          bot.mesh.lookAt(player.position.x, 0, player.position.z);
+          if (dist > 12) bot.mesh.position.addScaledVector(toPlayer.normalize(), 6 * dt);
+          bot.shootCooldown -= dt;
+          if (bot.shootCooldown <= 0) {
+            bot.shootCooldown = 1.6;
+            const start = bot.mesh.position.clone().add(new THREE.Vector3(0, 1.3, 0));
+            const end = player.position.clone().add(new THREE.Vector3((Math.random()-0.5)*1.5, 1.2, (Math.random()-0.5)*1.5));
+            createTracer(start, end, 0xff4444);
+            if (Math.random() < 0.45) {
+              STATE.hp -= 8;
+              if (STATE.hp <= 0) endGame(false);
+            }
+          }
+        } else {
+          // मैप पर गश्त लगाना
+          bot.changeTimer -= dt;
+          if (bot.changeTimer <= 0) {
+            bot.dir.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+            bot.changeTimer = 2 + Math.random() * 3;
+          }
+          bot.mesh.position.addScaledVector(bot.dir, 4 * dt);
+        }
+      });
+
+      // गोली की लकीरों को गायब करना
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        tracers[i].life -= dt;
+        if (tracers[i].life <= 0) {
+          scene.remove(tracers[i].line);
+          tracers.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
